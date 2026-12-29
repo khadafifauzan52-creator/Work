@@ -19,19 +19,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract FARWORK source ZIP when needed
+      - name: Extract FARWORK source
         shell: bash
         run: |
           set -euo pipefail
-
           if [ -f "FARWORK_FIXED_SOURCE_COMPILE_FIXED.zip" ]; then
             unzip -o "FARWORK_FIXED_SOURCE_COMPILE_FIXED.zip" -d .
+          elif [ -f "FARWORK_FIXED_SOURCE_BUILD_PATCH_V2.zip" ]; then
+            unzip -o "FARWORK_FIXED_SOURCE_BUILD_PATCH_V2.zip" -d .
+          elif [ -f "FARWORK_FIXED_SOURCE_BUILD_PATCH.zip" ]; then
+            unzip -o "FARWORK_FIXED_SOURCE_BUILD_PATCH.zip" -d .
           elif [ -f "FARWORK_FIXED_SOURCE.zip" ]; then
             unzip -o "FARWORK_FIXED_SOURCE.zip" -d .
           else
-            echo "No source ZIP found; assuming the project is already extracted."
+            echo "No source ZIP found; using project files already in repository."
           fi
-
           test -f settings.gradle
           test -f app/build.gradle
           test -f app/src/main/AndroidManifest.xml
@@ -42,26 +44,31 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Configure Android SDK
         shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
       - name: Build debug APK
         shell: bash
         run: |
+          set -euo pipefail
           gradle --no-daemon --stacktrace clean :app:assembleDebug
 
-      - name: Upload debug APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: FARWORK-debug-apk

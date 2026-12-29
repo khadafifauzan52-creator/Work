@@ -1,14 +1,70 @@
-name: Build FARWORK_FIXED_SOURCE_BUILD_PATCH
-on: [push, workflow_dispatch]
+name: Build FARWORK APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
-      - run: unzip -o FARWORK_FIXED_SOURCE_BUILD_PATCH.zip && gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with: { name: FARWORK-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract FARWORK source ZIP when needed
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -f "FARWORK_FIXED_SOURCE_COMPILE_FIXED.zip" ]; then
+            unzip -o "FARWORK_FIXED_SOURCE_COMPILE_FIXED.zip" -d .
+          elif [ -f "FARWORK_FIXED_SOURCE.zip" ]; then
+            unzip -o "FARWORK_FIXED_SOURCE.zip" -d .
+          else
+            echo "No source ZIP found; assuming the project is already extracted."
+          fi
+
+          test -f settings.gradle
+          test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          gradle --no-daemon --stacktrace clean :app:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FARWORK-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

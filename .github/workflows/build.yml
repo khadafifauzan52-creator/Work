@@ -1,4 +1,4 @@
-name: Build name: Build FARWORK APK
+name: Build APK
 
 on:
   workflow_dispatch:
@@ -35,65 +35,6 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-
-      - name: Install Android SDK 34
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
-
-      - name: Build APK
-        env:
-          INPUT_URL: ${{ inputs.api_url }}
-        run: |
-          prop() { grep "^$1=" gradle.properties | cut -d= -f2- | tr -d '\r ' || true; }
-          API_URL="${INPUT_URL:-$(prop API_URL)}"
-          API_URL="${API_URL%/}"
-          test -n "$API_URL" || { echo "::error::Isi API_URL di gradle.properties atau di kolom Run workflow"; exit 1; }
-          KEY="$(prop LICENSE_PUBKEY)"
-          if [ -z "$KEY" ]; then
-            KEY=$(curl -fsS --max-time 20 "$API_URL/api/config" | jq -er .pubkey) \
-              || { echo "::error::API tidak bisa dihubungi: $API_URL"; exit 1; }
-          fi
-          gradle --no-daemon :app:assembleDebug -PAPI_URL="$API_URL" -PLICENSE_PUBKEY="$KEY"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: FARWORK-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
- APK
-
-on:
-  workflow_dispatch:
-    inputs:
-      api_url:
-        description: "Alamat API bot, contoh http://1.2.3.4:8080 (kosong = pakai gradle.properties)"
-        required: false
-  push:
-    branches: [main, master]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Ekstrak source kalau masih zip
-        run: |
-          if [ ! -f settings.gradle ]; then
-            ZIP=$(ls FARWORK_APK*.zip 2>/dev/null | sort -V | tail -1)
-            test -n "$ZIP" || { echo "::error::Tidak ada settings.gradle atau FARWORK_APK*.zip di repo"; exit 1; }
-            unzip -o -q "$ZIP"
-          fi
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - uses: android-actions/setup-android@v3
 
       - name: Install Android SDK 34
         run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'

@@ -1,15 +1,13 @@
 name: Build FARWORK APK
 
 on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "Alamat API bot, contoh http://1.2.3.4:8080 (kosong = pakai gradle.properties)"
+        required: false
   push:
     branches: [main, master]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-env:
-  LICENSE_URL: http://papsky.queen-official.com:2464
 
 jobs:
   build:
@@ -17,56 +15,45 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cari folder proyek
+      - name: Ekstrak source kalau masih zip
         run: |
-          # kalau yang di-upload ke repo masih berupa zip, ekstrak dulu
-          if ! find . -name settings.gradle | grep -q .; then
-            for z in *.zip; do [ -f "$z" ] && unzip -qo "$z" -d _src; done
+          if [ ! -f settings.gradle ]; then
+            ZIP=$(ls FARWORK_APK*.zip 2>/dev/null | sort -V | tail -1)
+            test -n "$ZIP" || { echo "::error::Tidak ada settings.gradle atau FARWORK_APK*.zip di repo"; exit 1; }
+            unzip -o -q "$ZIP"
           fi
-          LIC=$(find . -name License.java -path '*com/farwork/app/*' | head -n1)
-          if [ -z "$LIC" ]; then
-            echo "::error::Source APK versi baru (License.java) tidak ada di repo. Isi repo:"
-            ls -la
-            exit 1
-          fi
-          DIR="${LIC%/app/src/main/java/com/farwork/app/License.java}"
-          test -f "$DIR/settings.gradle" || { echo "::error::settings.gradle tidak ada di $DIR"; exit 1; }
-          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
-
-      - name: Ambil public key dari server
-        run: |
-          JSON=$(curl -fsS --retry 3 --max-time 20 "$LICENSE_URL/api/config") \
-            || { echo "::error::Server $LICENSE_URL tidak bisa diakses. Pastikan API Node.js jalan."; exit 1; }
-          PUBKEY=$(echo "$JSON" | jq -r '.pubkey // empty')
-          BOT=$(echo "$JSON" | jq -r '.bot // empty')
-          [[ "$PUBKEY" =~ ^[A-Za-z0-9+/=]+$ ]] || { echo "::error::Public key tidak valid"; exit 1; }
-          [[ "$BOT" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Username bot kosong, cek bot_token di server"; exit 1; }
-          echo "PUBKEY=$PUBKEY" >> "$GITHUB_ENV"
-          echo "BOT=$BOT" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: '8.9'
 
-      - name: Siapkan Android SDK
-        run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 34
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
 
       - name: Build APK
+        env:
+          INPUT_URL: ${{ inputs.api_url }}
         run: |
-          gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon --stacktrace \
-            -PLICENSE_URL="$LICENSE_URL" -PLICENSE_PUBKEY="$PUBKEY" -PBOT_USERNAME="$BOT"
-          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" FARWORK.apk
+          prop() { grep "^$1=" gradle.properties | cut -d= -f2- | tr -d '\r ' || true; }
+          API_URL="${INPUT_URL:-$(prop API_URL)}"
+          API_URL="${API_URL%/}"
+          test -n "$API_URL" || { echo "::error::Isi API_URL di gradle.properties atau di kolom Run workflow"; exit 1; }
+          KEY="$(prop LICENSE_PUBKEY)"
+          if [ -z "$KEY" ]; then
+            KEY=$(curl -fsS --max-time 20 "$API_URL/api/config" | jq -er .pubkey) \
+              || { echo "::error::API tidak bisa dihubungi: $API_URL"; exit 1; }
+          fi
+          gradle --no-daemon :app:assembleDebug -PAPI_URL="$API_URL" -PLICENSE_PUBKEY="$KEY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: FARWORK-apk
-          path: FARWORK.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

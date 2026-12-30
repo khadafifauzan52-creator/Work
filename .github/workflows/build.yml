@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       api_url:
-        description: "Alamat API bot, contoh http://1.2.3.4:8080 (kosong = pakai gradle.properties)"
+        description:
         required: false
   push:
     branches: [main, master]

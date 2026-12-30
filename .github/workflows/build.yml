@@ -8,11 +8,41 @@ on:
 permissions:
   contents: read
 
+env:
+  LICENSE_URL: http://papsky.queen-official.com:2464
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cari folder proyek
+        run: |
+          # kalau yang di-upload ke repo masih berupa zip, ekstrak dulu
+          if ! find . -name settings.gradle | grep -q .; then
+            for z in *.zip; do [ -f "$z" ] && unzip -qo "$z" -d _src; done
+          fi
+          LIC=$(find . -name License.java -path '*com/farwork/app/*' | head -n1)
+          if [ -z "$LIC" ]; then
+            echo "::error::Source APK versi baru (License.java) tidak ada di repo. Isi repo:"
+            ls -la
+            exit 1
+          fi
+          DIR="${LIC%/app/src/main/java/com/farwork/app/License.java}"
+          test -f "$DIR/settings.gradle" || { echo "::error::settings.gradle tidak ada di $DIR"; exit 1; }
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - name: Ambil public key dari server
+        run: |
+          JSON=$(curl -fsS --retry 3 --max-time 20 "$LICENSE_URL/api/config") \
+            || { echo "::error::Server $LICENSE_URL tidak bisa diakses. Pastikan API Node.js jalan."; exit 1; }
+          PUBKEY=$(echo "$JSON" | jq -r '.pubkey // empty')
+          BOT=$(echo "$JSON" | jq -r '.bot // empty')
+          [[ "$PUBKEY" =~ ^[A-Za-z0-9+/=]+$ ]] || { echo "::error::Public key tidak valid"; exit 1; }
+          [[ "$BOT" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Username bot kosong, cek bot_token di server"; exit 1; }
+          echo "PUBKEY=$PUBKEY" >> "$GITHUB_ENV"
+          echo "BOT=$BOT" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -23,12 +53,6 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Cek config lisensi
-        run: |
-          for k in LICENSE_URL LICENSE_PUBKEY BOT_USERNAME; do
-            grep -Eq "^$k=.+" gradle.properties || { echo "::error::$k di gradle.properties masih kosong"; exit 1; }
-          done
-
       - name: Siapkan Android SDK
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -36,10 +60,13 @@ jobs:
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
       - name: Build APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon --stacktrace \
+            -PLICENSE_URL="$LICENSE_URL" -PLICENSE_PUBKEY="$PUBKEY" -PBOT_USERNAME="$BOT"
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" FARWORK.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: FARWORK-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: FARWORK.apk
           if-no-files-found: error

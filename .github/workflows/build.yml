@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       api_url:
-        description: http://papsky.queen-official.com:2464
         required: false
+        default: ""
   push:
     branches: [main, master]
 
